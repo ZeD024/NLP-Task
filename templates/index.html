@@ -1,0 +1,136 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Offline Audio App</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; max-width: 800px; margin: 30px auto; padding: 0 20px; }
+    button { margin: 6px 6px 6px 0; padding: 8px 12px; }
+    #log { white-space: pre-wrap; background:#f7f7f7; padding:10px; border-radius:6px; margin-top:12px; }
+    audio { display: block; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <h2>Offline Audio App (Flask)</h2>
+
+  <h3>Upload file</h3>
+  <input id="fileInput" type="file" accept="audio/*" />
+
+  <label for="sttSelect">Choose STT Model:</label>
+  <select id="sttSelect">
+    <option value="vosk-small">Vosk Small</option>
+    <option value="vosk-large">Vosk Large</option>
+    <option value="whisper-base">Whisper Base</option>
+    <option value="deepspeech">DeepSpeech</option>
+  </select>
+
+  <label for="ttsSelect">Choose TTS Model:</label>
+  <select id="ttsSelect">
+    <option value="pyttsx3">pyttsx3</option>
+    <option value="coqui">Coqui TTS</option>
+    <option value="espeak">espeak</option>
+    <option value="festival">Festival</option>
+  </select>
+
+  <button id="uploadBtn">Upload & Process</button>
+
+  <h3>Record in browser</h3>
+  <button id="startRec">Start Recording</button>
+  <button id="stopRec" disabled>Stop Recording</button>
+
+  <h3>Results</h3>
+  <div id="log">No results yet.</div>
+
+  <div id="results">
+    <p><strong>English Transcript:</strong> <span id="englishText"></span></p>
+    <audio id="englishAudio" controls style="display:none"></audio>
+
+    <p><strong>Hindi Translation:</strong> <span id="hindiText"></span></p>
+    <audio id="hindiAudio" controls style="display:none"></audio>
+  </div>
+
+  <script>
+    const log = (t) => { document.getElementById('log').textContent = t; }
+
+    // Upload handler
+    document.getElementById('uploadBtn').onclick = async () => {
+      const input = document.getElementById('fileInput');
+      if (!input.files || input.files.length === 0) { alert("Choose a file"); return; }
+      const file = input.files[0];
+      const fd = new FormData();
+      fd.append('file', file, file.name);
+      fd.append('stt', document.getElementById('sttSelect').value);
+      fd.append('tts', document.getElementById('ttsSelect').value);
+
+      log("Uploading...");
+      const res = await fetch('/upload', { method: 'POST', body: fd });
+      const j = await res.json();
+      log("Upload complete.");
+
+      // Display transcripts
+      document.getElementById('englishText').textContent = j.transcript || "[No transcript]";
+      document.getElementById('hindiText').textContent = j.translation || "[No translation]";
+
+      // Set audio sources
+      const englishAudio = document.getElementById('englishAudio');
+      englishAudio.src = j.saved_paths.wav_16k;
+      englishAudio.style.display = "block";
+
+      const hindiAudio = document.getElementById('hindiAudio');
+      hindiAudio.src = j.tts_output;
+      hindiAudio.style.display = "block";
+    };
+
+    // Recording via MediaRecorder
+    let mediaRecorder, chunks = [];
+    document.getElementById('startRec').onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(chunks, { type: chunks[0].type || 'audio/webm' });
+          chunks = [];
+          const fd = new FormData();
+          fd.append('file', blob, 'recording.webm');
+          fd.append('stt', document.getElementById('sttSelect').value);
+          fd.append('tts', document.getElementById('ttsSelect').value);
+
+          log("Uploading recording...");
+          const res = await fetch('/upload', { method: 'POST', body: fd });
+          const j = await res.json();
+          log("Recording upload complete.");
+
+          // Display transcripts
+          document.getElementById('englishText').textContent = j.transcript || "[No transcript]";
+          document.getElementById('hindiText').textContent = j.translation || "[No translation]";
+
+          // Set audio sources
+          const englishAudio = document.getElementById('englishAudio');
+          englishAudio.src = j.saved_paths.wav_16k;
+          englishAudio.style.display = "block";
+
+          const hindiAudio = document.getElementById('hindiAudio');
+          hindiAudio.src = j.tts_output;
+          hindiAudio.style.display = "block";
+        };
+        mediaRecorder.start();
+        document.getElementById('startRec').disabled = true;
+        document.getElementById('stopRec').disabled = false;
+        log("Recording... click Stop when done.");
+      } catch (err) {
+        console.error(err);
+        alert("Could not get microphone access. Check permissions.");
+      }
+    };
+
+    document.getElementById('stopRec').onclick = () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        document.getElementById('startRec').disabled = false;
+        document.getElementById('stopRec').disabled = true;
+      }
+    };
+  </script>
+</body>
+</html>

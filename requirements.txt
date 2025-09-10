@@ -1,0 +1,7 @@
+flask
+pydub
+vosk
+numpy
+scipy
+librosa
+soundfile
